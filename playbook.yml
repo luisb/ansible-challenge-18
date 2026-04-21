@@ -1,0 +1,49 @@
+---
+- name: Deploy site and health check
+  hosts: webservers
+  become: true
+  tasks:
+    - name: Deploy website
+      block:
+        - name: Deploy index.html
+          ansible.builtin.template:
+            src: index.html.j2
+            dest: /var/www/html/index.html
+            mode: '0644'
+            backup: true
+          register: template
+          notify: restart httpd
+
+        - name: Flush handlers after page deployment
+          ansible.builtin.meta: flush_handlers
+
+        - name: Health check
+          ansible.builtin.uri:
+            url: http://localhost
+            status_code: 200
+
+      rescue:
+        - name: Rollback change to index.html
+          ansible.builtin.copy:
+            src: "{{ template.backup_file }}"
+            dest: /var/www/html/index.html
+            remote_src: true
+          when: template.backup_file is defined
+
+        - name: Flush handlers after rollback
+          ansible.builtin.meta: flush_handlers
+
+        - name: Deployment failed
+          ansible.builtin.fail:
+            msg: "Deployment failed on {{ inventory_hostname }} and rollback performed"
+
+      always:
+        - name: Deployment finished
+          ansible.builtin.debug:
+            msg: "Deployment attempt finished on {{ inventory_hostname }}"
+
+  handlers:
+    - name: restart httpd
+      ansible.builtin.service:
+        name: httpd
+        state: restarted
